@@ -1,0 +1,390 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Lenis from "lenis";
+import { FRAME_COUNT, FrameStore, pickVariant, progressiveOrder } from "@/lib/frames";
+import { CHAPTERS, CHAPTER_STARTS, SCROLL_VH } from "@/lib/story";
+import Nav from "./Nav";
+import Loader from "./Loader";
+
+const LAST = FRAME_COUNT - 1;
+const BG = "#F2EADB"; // must match post.py BG_EDGE
+
+/** Horizontal focal point of the product per frame (used when the viewport is
+ *  narrower than the 16:9 film and we have to crop). */
+function focalX(frame: number) {
+  const t = Math.min(1, Math.max(0, (frame - 228) / 40));
+  return 0.5 + 0.13 * t * t * (3 - 2 * t);
+}
+
+function chapterAt(frame: number) {
+  let c = 0;
+  for (let i = 0; i < CHAPTER_STARTS.length; i++) if (frame >= CHAPTER_STARTS[i] - 2) c = i;
+  return c;
+}
+
+function Words({ text, wordClassName = "" }: { text: string; wordClassName?: string }) {
+  return (
+    <span aria-label={text} role="text">
+      {text.split(" ").map((w, i) => (
+        <span key={i} aria-hidden="true">
+          <span className="line-mask">
+            <span className={`word ${wordClassName}`}>{w}</span>
+          </span>{" "}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export default function Experience() {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const chapterRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const railRef = useRef<HTMLOListElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
+  const gotoRef = useRef<(target: number | string) => void>(() => {});
+  const [loadPct, setLoadPct] = useState(0);
+  const [ready, setReady] = useState(false);
+  const readyRef = useRef(false);
+
+  useEffect(() => {
+    gsap.registerPlugin(ScrollTrigger);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const stage = stageRef.current!;
+    const canvas = canvasRef.current!;
+    const ctx = canvas.getContext("2d", { alpha: false })!;
+    const store = new FrameStore(pickVariant());
+
+    // ------------------------------------------------------------ canvas
+    let current = 0;
+    let lastDrawn: HTMLImageElement | null = null;
+    let lastFrameKey = -1;
+    let raf = 0;
+
+    const draw = (force = false) => {
+      const target = reduced ? CHAPTERS[chapterAt(current)].still : current;
+      const img = store.nearest(target);
+      if (!img) return;
+      if (!force && img === lastDrawn && lastFrameKey === target) return;
+      lastDrawn = img;
+      lastFrameKey = target;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      const aspect = cw / ch;
+      let s: number;
+      let fx = 0.5;
+      let fy = 0.5;
+      if (aspect < 1) {
+        // portrait: keep the central 56% of the film's width, sit it high so
+        // headlines have room below. Frame edges are exactly the page colour,
+        // so the letterbox is invisible.
+        s = Math.max(cw / (iw * 0.56), (ch * 0.46) / ih);
+        fx = focalX(target);
+        fy = 0.4;
+      } else {
+        s = Math.max(cw / iw, ch / ih);
+        if (aspect < 1.6) fx = 0.5 + (focalX(target) - 0.5) * 0.6;
+      }
+      const dw = iw * s;
+      const dh = ih * s;
+      let dx = cw / 2 - dw * fx;
+      // landscape: never reveal an edge; portrait: edges blend into the page
+      if (aspect >= 1) dx = Math.min(0, Math.max(cw - dw, dx));
+      const dy = ch * fy - dh / 2;
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, dx, dy, dw, dh);
+    };
+
+    const request = (f: number) => {
+      current = f;
+      if (!raf)
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          draw();
+        });
+    };
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(window.innerWidth * dpr);
+      canvas.height = Math.round(window.innerHeight * dpr);
+      draw(true);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    // ------------------------------------------------------------ loading
+    const stills = CHAPTERS.map((c) => c.still);
+    const order = reduced ? stills : progressiveOrder(FRAME_COUNT, [0, ...stills]);
+    // Critical set: first frame, chapter stills and a 1-in-16 skeleton of the film.
+    const criticalCount = reduced ? order.length : Math.ceil(FRAME_COUNT / 16) + stills.length + 2;
+    const critical = order.slice(0, criticalCount);
+    const rest = order.slice(criticalCount);
+    let alive = true;
+
+    store
+      .load(critical, 6, (d, t) => {
+        if (!alive) return;
+        setLoadPct(d / t);
+        if (d === 1) draw(true);
+      })
+      .then(() => {
+        if (!alive) return;
+        draw(true);
+        readyRef.current = true;
+        setReady(true);
+        return store.load(rest, 4, () => {
+          // refresh if a closer frame to the current one just arrived
+          if (alive) request(current);
+        });
+      });
+
+    // ------------------------------------------------------------ smooth scroll
+    let lenis: Lenis | null = null;
+    const tick = (time: number) => lenis?.raf(time * 1000);
+    if (!reduced) {
+      lenis = new Lenis({ lerp: 0.085, smoothWheel: true, syncTouch: false, autoRaf: false });
+      lenis.on("scroll", ScrollTrigger.update);
+      gsap.ticker.add(tick);
+      gsap.ticker.lagSmoothing(0);
+      lenis.stop();
+    }
+    document.documentElement.style.overflow = "hidden";
+
+    // ------------------------------------------------------------ timeline
+    const state = { frame: 0 };
+    let activeChapter = -1;
+    const setActive = (c: number) => {
+      if (c === activeChapter) return;
+      activeChapter = c;
+      railRef.current?.querySelectorAll("li").forEach((li, i) => li.toggleAttribute("data-active", i === c));
+    };
+    setActive(0);
+
+    const tl = gsap.timeline({
+      defaults: { ease: "none" },
+      scrollTrigger: {
+        trigger: stage,
+        start: "top top",
+        end: () => `+=${window.innerHeight * SCROLL_VH}`,
+        pin: true,
+        scrub: reduced ? true : 0.9,
+        invalidateOnRefresh: true,
+        onUpdate: (self) => {
+          if (barRef.current) barRef.current.style.transform = `scaleX(${self.progress})`;
+        },
+      },
+    });
+
+    tl.to(state, {
+      frame: LAST,
+      duration: LAST,
+      ease: "none",
+      onUpdate: () => {
+        const f = Math.round(state.frame);
+        request(f);
+        setActive(chapterAt(f));
+      },
+    }, 0);
+
+    if (hintRef.current) tl.to(hintRef.current, { autoAlpha: 0, duration: 10 }, 2);
+
+    const rise = reduced ? 0 : 105;
+    const drift = reduced ? 0 : 26;
+    const blur = reduced ? "blur(0px)" : "blur(8px)";
+
+    CHAPTERS.forEach((c, i) => {
+      const el = chapterRefs.current[i];
+      if (!el) return;
+      const words = el.querySelectorAll(".word");
+      const fades = el.querySelectorAll("[data-fade]");
+      if (i > 0) {
+        tl.fromTo(el, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.01 }, c.inAt);
+        tl.fromTo(words, { yPercent: rise }, { yPercent: 0, duration: 9, stagger: 1.1, ease: "power3.out" }, c.inAt);
+        tl.fromTo(fades, { autoAlpha: 0, y: drift * 0.6 }, { autoAlpha: 1, y: 0, duration: 8, stagger: 2.5, ease: "power2.out" }, c.inAt + 4);
+      }
+      if (c.outAt < LAST) {
+        tl.to(el, { autoAlpha: 0, y: -drift, filter: blur, duration: 9, ease: "power2.in" }, c.outAt - 9);
+      }
+    });
+    // keep the very end of the scroll "held" on the final composition
+    tl.to({}, { duration: 14 }, LAST);
+
+    // ------------------------------------------------------------ navigation
+    const st = tl.scrollTrigger!;
+    gotoRef.current = (target) => {
+      let y: number;
+      if (typeof target === "number") {
+        const span = st.end - st.start;
+        y = st.start + (target / (LAST + 14)) * span + 2;
+      } else {
+        const node = document.querySelector(target) as HTMLElement | null;
+        if (!node) return;
+        y = node.getBoundingClientRect().top + window.scrollY;
+      }
+      if (lenis) lenis.scrollTo(y, { duration: 2.2, easing: (t) => 1 - Math.pow(1 - t, 4) });
+      else window.scrollTo({ top: y });
+    };
+
+    const onReady = () => {
+      document.documentElement.style.overflow = "";
+      lenis?.start();
+      ScrollTrigger.refresh();
+      const first = chapterRefs.current[0];
+      if (first && !reduced) {
+        gsap.fromTo(first.querySelectorAll(".word"), { yPercent: 110 }, { yPercent: 0, duration: 1.6, stagger: 0.08, ease: "power4.out", delay: 0.35 });
+        gsap.fromTo(first.querySelectorAll("[data-fade]"), { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 1.4, stagger: 0.15, ease: "power3.out", delay: 0.8 });
+        if (hintRef.current) gsap.fromTo(hintRef.current, { autoAlpha: 0 }, { autoAlpha: 1, duration: 1.2, delay: 1.6 });
+      }
+    };
+    const poll = window.setInterval(() => {
+      if (readyRef.current) {
+        window.clearInterval(poll);
+        onReady();
+      }
+    }, 50);
+
+    return () => {
+      alive = false;
+      window.clearInterval(poll);
+      store.cancel();
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+      tl.scrollTrigger?.kill();
+      tl.kill();
+      gsap.ticker.remove(tick);
+      lenis?.destroy();
+      document.documentElement.style.overflow = "";
+    };
+  }, []);
+
+  const goto = (t: number | string) => gotoRef.current(t);
+
+  return (
+    <>
+      <Loader progress={loadPct} done={ready} />
+      <Nav onNavigate={goto} />
+
+      <section aria-label="L'histoire d'OR IVOIRE, de la cabosse à la tablette" className="relative">
+        <div ref={stageRef} className="relative h-[100svh] w-full overflow-hidden bg-paper">
+          <canvas
+            ref={canvasRef}
+            className="absolute inset-0 h-full w-full"
+            role="img"
+            aria-label="Animation 3D : une cabosse de cacao dorée s'ouvre, ses fèves se transforment en chocolat puis en tablette OR IVOIRE."
+          />
+
+          {/* soft edge grade so overlay text always reads */}
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_45%,transparent_55%,rgba(242,234,219,0.6)_100%)]" />
+
+          {/* chapters */}
+          {CHAPTERS.map((c, i) => {
+            const isSig = c.id === "signature";
+            const pos =
+              c.align === "left"
+                ? "md:left-[7vw] md:right-auto md:text-left md:items-start"
+                : c.align === "right"
+                  ? "md:right-[9vw] md:left-auto md:text-right md:items-end"
+                  : "md:left-1/2 md:-translate-x-1/2 md:text-center md:items-center";
+            return (
+              <div
+                key={c.id}
+                id={`chapitre-${c.id}`}
+                ref={(el) => {
+                  chapterRefs.current[i] = el;
+                }}
+                className={`pointer-events-none absolute inset-x-6 bottom-[9svh] flex flex-col items-start text-left ${pos} ${
+                  isSig ? "md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-[38vw]" : "md:bottom-[11vh] md:max-w-[min(38rem,38vw)]"
+                }`}
+                style={i > 0 ? { visibility: "hidden", opacity: 0 } : undefined}
+              >
+                <p data-fade className="eyebrow mb-5 flex items-center gap-4">
+                  <span className="tabular-nums">{c.index}</span>
+                  <span className="inline-block h-px w-10 bg-gold-deep/70" />
+                  <span>{c.label}</span>
+                </p>
+                {isSig ? (
+                  <>
+                    <h2 className="font-serif text-[clamp(3rem,6.6vw,6.8rem)] font-normal leading-[0.95] tracking-[0.06em]">
+                      <Words text={c.title} wordClassName="gold-text" />
+                    </h2>
+                    <p data-fade className="mt-5 font-serif text-[clamp(1.35rem,2.4vw,2.1rem)] italic text-ink/90">
+                      {c.body}
+                    </p>
+                    <div data-fade className="hairline mt-8 w-56" />
+                    <div data-fade className="pointer-events-auto mt-9">
+                      <button type="button" className="btn-gold" onClick={() => goto("#collection")}>
+                        Découvrir la collection
+                        <span className="arrow" aria-hidden="true">
+                          →
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="font-serif text-[clamp(2.1rem,4.4vw,4.6rem)] font-normal leading-[1.02] tracking-[-0.015em] text-ink">
+                      <Words text={c.title} />
+                    </h2>
+                    <p data-fade className="mt-6 max-w-[30rem] text-[0.95rem] font-light leading-relaxed text-ink/70 md:text-base">
+                      {c.body}
+                    </p>
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {/* chapter rail */}
+          <ol
+            ref={railRef}
+            aria-label="Chapitres"
+            className="absolute right-6 top-1/2 hidden -translate-y-1/2 flex-col gap-5 md:flex"
+          >
+            {CHAPTERS.map((c) => (
+              <li key={c.id} className="group">
+                <button
+                  type="button"
+                  onClick={() => goto(c.still)}
+                  className="flex items-center justify-end gap-3 text-[0.65rem] tracking-[0.3em] text-ink/35 transition-colors duration-500 hover:text-ink/80 group-data-[active]:text-gold-deep"
+                  aria-label={`Chapitre ${c.index} — ${c.label}`}
+                >
+                  <span className="opacity-0 transition-opacity duration-500 group-hover:opacity-100">
+                    {c.label}
+                  </span>
+                  <span className="tabular-nums">{c.index}</span>
+                  <span className="block h-px w-4 bg-current transition-all duration-500 group-data-[active]:w-9" />
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          {/* scroll hint */}
+          <div
+            ref={hintRef}
+            className="pointer-events-none absolute bottom-7 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-3 md:flex"
+            style={{ opacity: 0 }}
+          >
+            <span className="eyebrow text-[0.6rem] text-ink/55">Faites défiler</span>
+            <span className="relative block h-10 w-px overflow-hidden bg-ink/15">
+              <span className="absolute inset-x-0 top-0 h-1/2 animate-[scrollcue_2.2s_cubic-bezier(.65,0,.35,1)_infinite] bg-gold-deep" />
+            </span>
+          </div>
+
+          {/* film progress */}
+          <div className="absolute inset-x-0 bottom-0 h-px bg-ink/5">
+            <div ref={barRef} className="h-full origin-left scale-x-0 bg-gold-deep/60" />
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
