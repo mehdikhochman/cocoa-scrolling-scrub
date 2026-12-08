@@ -1,0 +1,15 @@
+# Blender
+*.blend1
+blender/renders/raw/
+blender/renders/flip*/
+blender/renders/preview*/
+blender/renders/light_test*/
+blender/renders/stills_raw/
+
+# Web
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
+.DS_Store

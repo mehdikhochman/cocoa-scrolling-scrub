@@ -1,0 +1,85 @@
+# OR IVOIRE — immersive scroll-driven 3D website
+
+A scroll-scrubbed 3D film for **OR IVOIRE**, a fictional luxury chocolate brand from
+Côte d'Ivoire. Tagline: *« De notre terre à l'excellence. »*
+
+The story runs from a golden cocoa pod to a finished bar in black and gold packaging:
+
+| # | Chapitre | Frames | What happens |
+|---|----------|--------|--------------|
+| 01 | L'origine | 1–56 | The pod comes out of the shadow and slowly turns |
+| 02 | Le trésor | 57–112 | The pod splits into two shells and the pulp-coated beans burst out in an exploded view |
+| 03 | La transformation | 113–168 | The beans spiral, roast, then melt into a ribbon of dark chocolate |
+| 04 | L'excellence | 169–224 | The ribbon lays down and turns into segments; the embossed *OR IVOIRE* plaque appears |
+| 05 | La signature | 225–280 | The bar turns, the black and gold-foil sleeve assembles around it, beans float |
+
+![Scene previews](blender/renders/stills/light_preview_sheet.png)
+
+## Repository layout
+
+```
+blender/
+  or_ivoire.blend          editable scene, full animation baked as keyframes
+  scripts/
+    build_scene.py         procedural modelling, PBR shaders, lights, camera, animation bake
+    gen_textures.py        packaging gold-foil artwork (Ivorian-inspired motifs)
+    render.py              resumable frame renderer
+    post.py                grade: ivory studio backdrop, warm shadows, WebP export (desktop + mobile)
+    contact.py             contact sheets for review
+  textures/                packaging masks + Poly Haven HDRI (CC0, "Studio Small 09")
+  fonts/                   OFL fonts used in Blender
+  renders/stills/          review stills and previews
+web/                       Next.js 16 + TypeScript + Tailwind 4 + GSAP ScrollTrigger + Lenis
+  public/frames/           frame_0001.webp … frame_0280.webp (1920×1080)
+  public/frames/mobile/    lighter 1024×576 sequence
+```
+
+All 3D assets are made procedurally in Python. Nothing is a placeholder primitive:
+
+- ridged, warty cocoa pod with cut faces and a cavity
+- four bean variants
+- a pulp → fermented → roasted bean shader
+- a NURBS chocolate ribbon
+- a bevelled segmented bar with lozenge motifs and embossed text
+- a folding sleeve with gold hot-foil
+
+## Rebuild the 3D sequence
+
+You need Blender 5.3 (CPU Cycles works; a GPU is much faster) and Python with `numpy` and `pillow` for grading.
+
+```bash
+cd blender
+blender -b --factory-startup -P scripts/build_scene.py      # rebuilds or_ivoire.blend
+blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-280 --samples 48
+python scripts/post.py --src renders/raw --dst ../web/public/frames --mobile ../web/public/frames/mobile
+```
+
+Renders are transparent PNGs with a shadow-catcher backdrop. `post.py` composites them
+over the ivory studio paper. The frame edges equal the page colour `#F2EADB`, so the
+canvas blends seamlessly into the site.
+
+## Run the website
+
+```bash
+cd web
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # static export in web/out/
+```
+
+The site provides:
+
+- a pinned fullscreen canvas
+- frame scrubbing driven by GSAP ScrollTrigger and smoothed with Lenis
+- progressive coarse-to-fine frame loading (1/32 → 1/1) with nearest-frame fallback
+- a loading screen
+- headline reveals synced to exact frames (`web/src/lib/story.ts`)
+- a chapter rail and transparent navigation
+- a lighter frame set on mobile, with focal-point cropping for portrait screens
+- reduced motion support: chapter stills, no smoothing, no transforms
+
+## Credits
+
+- HDRI: *Studio Small 09* by Sergej Majboroda, [Poly Haven](https://polyhaven.com) (CC0)
+- Fonts: Bodoni Moda, Inter, Cinzel, Cormorant Garamond (SIL Open Font License)
+- OR IVOIRE is a fictional brand created for this demo.
