@@ -40,7 +40,7 @@ export const CHAPTERS: Chapter[] = [
     inAt: 66,
     outAt: 110,
     still: 91,
-    align: "center",
+    align: "left",
   },
   {
     id: "transformation",

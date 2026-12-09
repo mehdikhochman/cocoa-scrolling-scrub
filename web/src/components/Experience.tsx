@@ -12,11 +12,38 @@ import Loader from "./Loader";
 const LAST = FRAME_COUNT - 1;
 const BG = "#F2EADB"; // must match post.py BG_EDGE
 
-/** Horizontal focal point of the product per frame (used when the viewport is
- *  narrower than the 16:9 film and we have to crop). */
+/** Horizontal focal point of the product per frame, for portrait screens that
+ *  only show the central part of the 16:9 film. */
 function focalX(frame: number) {
   const t = Math.min(1, Math.max(0, (frame - 228) / 40));
   return 0.5 + 0.13 * t * t * (3 - 2 * t);
+}
+
+/** Desktop framing of the film, keyed by frame: scale (relative to fitting the
+ *  viewport height) and offset (fraction of the viewport). Each chapter moves
+ *  the product clear of its text block; the moves happen in the quiet frames
+ *  between chapters. Measured against the rendered alpha on 8 viewport sizes. */
+const FRAMING: [frame: number, k: number, ox: number, oy: number][] = [
+  [0, 1, 0.1, 0],
+  [54, 1, 0.1, 0],
+  [64, 0.88, 0.2, -0.04], // le trésor: text left, open pod to the right
+  [110, 0.88, 0.2, -0.04],
+  [122, 1, 0.18, 0],
+  [166, 1, 0.18, 0],
+  [178, 0.9, 0, -0.09], // l'excellence: text bottom right, bar higher
+  [226, 0.9, 0, -0.09],
+  [240, 0.85, 0.08, 0], // la signature: wordmark left, bar and sleeve right
+  [LAST, 0.85, 0.08, 0],
+];
+
+function framing(frame: number) {
+  let i = 0;
+  while (i < FRAMING.length - 2 && frame > FRAMING[i + 1][0]) i++;
+  const [f0, k0, x0, y0] = FRAMING[i];
+  const [f1, k1, x1, y1] = FRAMING[i + 1];
+  const t = Math.min(1, Math.max(0, (frame - f0) / (f1 - f0 || 1)));
+  const e = t * t * (3 - 2 * t);
+  return { k: k0 + (k1 - k0) * e, ox: x0 + (x1 - x0) * e, oy: y0 + (y1 - y0) * e };
 }
 
 function chapterAt(frame: number) {
@@ -78,29 +105,44 @@ export default function Experience() {
       const ih = img.naturalHeight;
       const aspect = cw / ch;
       let s: number;
-      let fx = 0.5;
-      let fy = 0.5;
+      let dx: number;
+      let dy: number;
       if (aspect < 1) {
         // portrait: keep the central 56% of the film's width, sit it high so
-        // headlines have room below. Frame edges are exactly the page colour,
-        // so the letterbox is invisible.
+        // headlines have room below.
         s = Math.max(cw / (iw * 0.56), (ch * 0.46) / ih);
-        fx = focalX(target);
-        fy = 0.4;
+        dx = cw / 2 - iw * s * focalX(target);
+        dy = ch * 0.4 - (ih * s) / 2;
       } else {
-        s = Math.max(cw / iw, ch / ih);
-        if (aspect < 1.6) fx = 0.5 + (focalX(target) - 0.5) * 0.6;
+        // landscape: fit the height, then slide the film away from the text.
+        // Narrow (tablet) ratios get a smaller film so the 38vw text fits.
+        const fr = framing(target);
+        s = (ch / ih) * fr.k * Math.min(1, Math.max(0.8, aspect / 1.6));
+        dx = cw / 2 - (iw * s) / 2 + fr.ox * cw;
+        dy = ch / 2 - (ih * s) / 2 + fr.oy * ch;
       }
       const dw = iw * s;
       const dh = ih * s;
-      let dx = cw / 2 - dw * fx;
-      // landscape: never reveal an edge; portrait: edges blend into the page
-      if (aspect >= 1) dx = Math.min(0, Math.max(cw - dw, dx));
-      const dy = ch * fy - dh / 2;
       ctx.fillStyle = BG;
       ctx.fillRect(0, 0, cw, ch);
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, dx, dy, dw, dh);
+      // The film's edges are the page colour, but objects leaving the frame
+      // and soft shadows can touch them: on desktop, fade any edge on screen.
+      if (aspect < 1) return;
+      const feather = (x0: number, y0: number, x1: number, y1: number) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, BG);
+        g.addColorStop(1, "rgba(242,234,219,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) || dw, Math.abs(y1 - y0) || dh);
+      };
+      const fx = dw * 0.07;
+      const fy = dh * 0.09;
+      if (dx > 0) feather(dx, dy, dx + fx, dy);
+      if (dx + dw < cw) feather(dx + dw, dy, dx + dw - fx, dy);
+      if (dy > 0) feather(dx, dy, dx, dy + fy);
+      if (dy + dh < ch) feather(dx, dy + dh, dx, dy + dh - fy);
     };
 
     const request = (f: number) => {
@@ -302,7 +344,7 @@ export default function Experience() {
                   chapterRefs.current[i] = el;
                 }}
                 className={`pointer-events-none absolute inset-x-6 bottom-[9svh] flex flex-col items-start text-left ${pos} ${
-                  isSig ? "md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-[38vw]" : "md:bottom-[11vh] md:max-w-[min(38rem,38vw)]"
+                  isSig ? "md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-[34vw]" : "md:bottom-[11vh] md:max-w-[min(38rem,38vw)]"
                 }`}
                 style={i > 0 ? { visibility: "hidden", opacity: 0 } : undefined}
               >
@@ -313,7 +355,7 @@ export default function Experience() {
                 </p>
                 {isSig ? (
                   <>
-                    <h2 className="font-serif text-[clamp(3rem,6.6vw,6.8rem)] font-normal leading-[0.95] tracking-[0.06em]">
+                    <h2 className="font-serif text-[clamp(2.8rem,5.4vw,5.6rem)] font-normal leading-[0.95] tracking-[0.06em]">
                       <Words text={c.title} wordClassName="gold-text" />
                     </h2>
                     <p data-fade className="mt-5 font-serif text-[clamp(1.35rem,2.4vw,2.1rem)] italic text-ink/90">

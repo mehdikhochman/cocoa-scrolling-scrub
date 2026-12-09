@@ -26,6 +26,7 @@ blender/
     render.py              resumable frame renderer
     post.py                grade: ivory studio backdrop, warm shadows, WebP export (desktop + mobile)
     contact.py             contact sheets for review
+    make_assets.py         collection cards + Open Graph image cut from the final frames
   textures/                packaging masks + Poly Haven HDRI (CC0, "Studio Small 09")
   fonts/                   OFL fonts used in Blender
   renders/stills/          review stills and previews
@@ -52,6 +53,7 @@ cd blender
 blender -b --factory-startup -P scripts/build_scene.py      # rebuilds or_ivoire.blend
 blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-280 --samples 48 --gpu
 python scripts/post.py --src renders/raw --dst ../web/public/frames --mobile ../web/public/frames/mobile
+python scripts/make_assets.py --raw renders/raw --frames ../web/public/frames --web ../web/public
 ```
 
 `--gpu` uses the first GPU Blender finds (OptiX/CUDA, HIP, Metal or oneAPI) and falls back to the CPU.
@@ -79,6 +81,8 @@ The site provides:
 - a loading screen
 - headline reveals synced to exact frames (`web/src/lib/story.ts`)
 - a chapter rail and transparent navigation
+- per-chapter framing on desktop: the film slides and scales so each product stays clear of
+  its headline (`FRAMING` in `Experience.tsx`, measured against the render alpha on 8 screen sizes)
 - a lighter frame set on mobile, with focal-point cropping for portrait screens
 - reduced motion support: chapter stills, no smoothing, no transforms
 
