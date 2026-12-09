@@ -88,12 +88,13 @@ export default function Experience() {
 
     // ------------------------------------------------------------ canvas
     let current = 0;
-    let lastDrawn: HTMLImageElement | null = null;
+    let lastDrawn: ImageBitmap | null = null;
     let lastFrameKey = -1;
     let raf = 0;
 
     const draw = (force = false) => {
       const target = reduced ? CHAPTERS[chapterAt(current)].still : current;
+      store.focus(target);
       const img = store.nearest(target);
       if (!img) return;
       if (!force && img === lastDrawn && lastFrameKey === target) return;
@@ -101,8 +102,8 @@ export default function Experience() {
       lastFrameKey = target;
       const cw = canvas.width;
       const ch = canvas.height;
-      const iw = img.naturalWidth;
-      const ih = img.naturalHeight;
+      const iw = img.width;
+      const ih = img.height;
       const aspect = cw / ch;
       let s: number;
       let dx: number;
@@ -154,14 +155,25 @@ export default function Experience() {
         });
     };
 
+    // Canvas resolution: never finer than the film itself. On a Retina screen
+    // a full-DPR canvas would push ~3x the pixels every frame for no extra
+    // detail (the frames are 1920 or 1024 px wide); text stays sharp in the DOM.
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(window.innerWidth * dpr);
-      canvas.height = Math.round(window.innerHeight * dpr);
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const [iw, ih] = store.variant === "desktop" ? [1920, 1080] : [1024, 576];
+      const filmCss =
+        vw / vh < 1 ? Math.max(vw / 0.56, (vh * 0.46 * iw) / ih) : vh * (iw / ih) * Math.min(1, Math.max(0.8, vw / vh / 1.6));
+      const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, iw / filmCss));
+      canvas.width = Math.round(vw * dpr);
+      canvas.height = Math.round(vh * dpr);
       draw(true);
     };
     resize();
     window.addEventListener("resize", resize);
+
+    // a frame closer to the playhead was just decoded: redraw
+    store.onDecoded = () => request(current);
 
     // ------------------------------------------------------------ loading
     const stills = CHAPTERS.map((c) => c.still);
@@ -183,10 +195,7 @@ export default function Experience() {
         draw(true);
         readyRef.current = true;
         setReady(true);
-        return store.load(rest, 4, () => {
-          // refresh if a closer frame to the current one just arrived
-          if (alive) request(current);
-        });
+        return store.load(rest, 4);
       });
 
     // ------------------------------------------------------------ smooth scroll
@@ -218,7 +227,7 @@ export default function Experience() {
         start: "top top",
         end: () => `+=${window.innerHeight * SCROLL_VH}`,
         pin: true,
-        scrub: reduced ? true : 0.9,
+        scrub: reduced ? true : 0.35, // Lenis already smooths the wheel
         invalidateOnRefresh: true,
         onUpdate: (self) => {
           if (barRef.current) barRef.current.style.transform = `scaleX(${self.progress})`;

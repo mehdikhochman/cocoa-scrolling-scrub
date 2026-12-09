@@ -77,7 +77,9 @@ The site provides:
 
 - a pinned fullscreen canvas
 - frame scrubbing driven by GSAP ScrollTrigger and smoothed with Lenis
-- progressive coarse-to-fine frame loading (1/32 → 1/1) with nearest-frame fallback
+- progressive coarse-to-fine frame loading (1/32 → 1/1) with nearest-frame fallback; frames stay
+  compressed and only a window around the playhead is decoded, off the main thread, into ImageBitmaps
+- canvas resolution capped at the film's own detail (no 2x canvas on Retina screens)
 - a loading screen
 - headline reveals synced to exact frames (`web/src/lib/story.ts`)
 - a chapter rail and transparent navigation

@@ -4,8 +4,10 @@
  * Frames are requested coarse-to-fine (every 32nd, then 16th, 8th ... 1st) so
  * the whole story is scrubbable almost immediately at low temporal
  * resolution, then sharpens as the remaining in-between frames arrive.
- * Decoded HTMLImageElements are used (rather than ImageBitmaps) so the browser
- * can manage decoded-memory for hundreds of 1080p frames.
+ * Every frame is kept compressed (a few MB in total). Only a window of frames
+ * around the playhead is decoded, ahead of time and off the main thread, into
+ * ImageBitmaps: decoded, all 280 desktop frames would need ~2.3 GB, so the
+ * browser would drop some and re-decode them synchronously mid-scroll (jank).
  */
 
 export const FRAME_COUNT = 280;
@@ -42,39 +44,45 @@ export function progressiveOrder(count: number, first: number[] = []) {
   return out;
 }
 
+/** Decoded frames kept around the playhead, in the direction of travel. */
+const AHEAD = 22;
+const BEHIND = 10;
+const DECODERS = 3;
+
 export class FrameStore {
-  readonly images: (HTMLImageElement | null)[];
+  private readonly blobs: (Blob | null)[];
+  private readonly bitmaps = new Map<number, ImageBitmap>();
+  private readonly decoding = new Set<number>();
+  private center = 0;
+  private dir = 1;
   private cancelled = false;
   loaded = 0;
+  /** Fires when a frame inside the window has been decoded. */
+  onDecoded: (() => void) | null = null;
 
   constructor(
     readonly variant: FrameVariant,
     readonly count = FRAME_COUNT,
   ) {
-    this.images = new Array(count).fill(null);
+    this.blobs = new Array(count).fill(null);
   }
 
-  private loadOne(i: number): Promise<void> {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.decoding = "async";
-      img.src = frameUrl(this.variant, i);
-      const done = () => {
-        if (!this.cancelled) {
-          this.images[i] = img;
-          this.loaded++;
-        }
-        resolve();
-      };
-      img
-        .decode()
-        .then(done)
-        .catch(() => resolve()); // missing frame: nearest() covers the gap
-    });
+  private async loadOne(i: number) {
+    try {
+      const res = await fetch(frameUrl(this.variant, i));
+      if (!res.ok) return; // missing frame: nearest() covers the gap
+      const blob = await res.blob();
+      if (this.cancelled) return;
+      this.blobs[i] = blob;
+      this.loaded++;
+      this.pump();
+    } catch {
+      /* network error: nearest() covers the gap */
+    }
   }
 
   /**
-   * Loads frames in `order` with limited concurrency.
+   * Downloads frames in `order` with limited concurrency.
    * `onProgress(loaded, total)` fires after each frame.
    */
   async load(order: number[], concurrency: number, onProgress?: (done: number, total: number) => void) {
@@ -83,7 +91,7 @@ export class FrameStore {
     const worker = async () => {
       while (!this.cancelled && cursor < order.length) {
         const i = order[cursor++];
-        if (!this.images[i]) await this.loadOne(i);
+        if (!this.blobs[i]) await this.loadOne(i);
         done++;
         onProgress?.(done, order.length);
       }
@@ -91,20 +99,76 @@ export class FrameStore {
     await Promise.all(Array.from({ length: concurrency }, worker));
   }
 
-  /** Closest decoded frame to `i` (prefers earlier frames on ties). */
-  nearest(i: number): HTMLImageElement | null {
-    const imgs = this.images;
-    if (imgs[i]) return imgs[i];
-    for (let d = 1; d < this.count; d++) {
-      const a = imgs[i - d];
-      if (a) return a;
-      const b = imgs[i + d];
-      if (b) return b;
+  private inWindow(i: number) {
+    const d = (i - this.center) * this.dir;
+    return d >= -BEHIND && d <= AHEAD;
+  }
+
+  /** Moves the decode window to frame `i`; frees bitmaps that fell out. */
+  focus(i: number) {
+    if (i === this.center) return;
+    this.dir = i > this.center ? 1 : -1;
+    this.center = i;
+    for (const [k, bmp] of this.bitmaps) {
+      if (!this.inWindow(k)) {
+        bmp.close();
+        this.bitmaps.delete(k);
+      }
     }
-    return null;
+    this.pump();
+  }
+
+  /** Starts decoding the closest missing frames of the window. */
+  private pump() {
+    if (this.cancelled) return;
+    for (let d = 0; d <= AHEAD && this.decoding.size < DECODERS; d++) {
+      for (const i of d === 0 ? [this.center] : [this.center + d * this.dir, this.center - d * this.dir]) {
+        if (this.decoding.size >= DECODERS) break;
+        if (i < 0 || i >= this.count || !this.inWindow(i)) continue;
+        if (this.bitmaps.has(i) || this.decoding.has(i) || !this.blobs[i]) continue;
+        this.decode(i);
+      }
+    }
+  }
+
+  private decode(i: number) {
+    this.decoding.add(i);
+    createImageBitmap(this.blobs[i]!)
+      .then((bmp) => {
+        if (this.cancelled || !this.inWindow(i)) bmp.close();
+        else {
+          this.bitmaps.set(i, bmp);
+          this.onDecoded?.();
+        }
+      })
+      .catch(() => {
+        this.blobs[i] = null; // undecodable: treat as missing
+      })
+      .finally(() => {
+        this.decoding.delete(i);
+        this.pump();
+      });
+  }
+
+  /** Closest decoded frame to `i` (prefers the frame just behind on ties). */
+  nearest(i: number): ImageBitmap | null {
+    const hit = this.bitmaps.get(i);
+    if (hit) return hit;
+    let best: ImageBitmap | null = null;
+    let bestD = Infinity;
+    for (const [k, bmp] of this.bitmaps) {
+      const d = Math.abs(k - i) + (k > i ? 0.5 : 0);
+      if (d < bestD) {
+        bestD = d;
+        best = bmp;
+      }
+    }
+    return best;
   }
 
   cancel() {
     this.cancelled = true;
+    for (const bmp of this.bitmaps.values()) bmp.close();
+    this.bitmaps.clear();
   }
 }
