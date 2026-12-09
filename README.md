@@ -50,9 +50,13 @@ You need Blender 5.3 (CPU Cycles works; a GPU is much faster) and Python with `n
 ```bash
 cd blender
 blender -b --factory-startup -P scripts/build_scene.py      # rebuilds or_ivoire.blend
-blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-280 --samples 48
+blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-280 --samples 48 --gpu
 python scripts/post.py --src renders/raw --dst ../web/public/frames --mobile ../web/public/frames/mobile
 ```
+
+`--gpu` uses the first GPU Blender finds (OptiX/CUDA, HIP, Metal or oneAPI) and falls back to the CPU.
+Existing frames are skipped, so you can stop and resume at any time.
+Use `--frames 133-280` to render only part of the film.
 
 Renders are transparent PNGs with a shadow-catcher backdrop. `post.py` composites them
 over the ivory studio paper. The frame edges equal the page colour `#F2EADB`, so the
