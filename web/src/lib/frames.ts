@@ -6,14 +6,14 @@
  * resolution, then sharpens as the remaining in-between frames arrive.
  * Every frame is kept compressed (a few MB in total). Only a window of frames
  * around the playhead is decoded, ahead of time and off the main thread, into
- * ImageBitmaps: decoded, all 280 desktop frames would need ~2.3 GB, so the
+ * ImageBitmaps: decoded, all 559 desktop frames would need ~4.6 GB, so the
  * browser would drop some and re-decode them synchronously mid-scroll (jank).
  */
 
 /** Story time is counted in frames of the 30 fps film: 0 .. FILM_FRAMES - 1. */
 export const FILM_FRAMES = 280;
 /** Images per film frame: 2 with the rendered in-betweens (60 fps sequence). */
-export const SUB = 1;
+export const SUB = 2;
 /** Images in the sequence. */
 export const FRAME_COUNT = (FILM_FRAMES - 1) * SUB + 1;
 
@@ -49,10 +49,11 @@ export function progressiveOrder(count: number, first: number[] = []) {
   return out;
 }
 
-/** Decoded frames kept around the playhead, in the direction of travel. */
-const AHEAD = 28;
-const BEHIND = 10;
-const DECODERS = 3;
+/** Decoded frames kept around the playhead, in the direction of travel
+ *  (~0.7 s ahead at 60 images/s). */
+const AHEAD = 40;
+const BEHIND = 12;
+const DECODERS = 4;
 
 export class FrameStore {
   private readonly blobs: (Blob | null)[];

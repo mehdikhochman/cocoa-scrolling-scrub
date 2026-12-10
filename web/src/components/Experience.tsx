@@ -201,8 +201,8 @@ export default function Experience() {
     // ------------------------------------------------------------ loading
     const stills = CHAPTERS.map((c) => c.still * SUB);
     const order = reduced ? stills : progressiveOrder(FRAME_COUNT, [0, ...stills]);
-    // Critical set: first frame, chapter stills and a 1-in-16 skeleton of the film.
-    const criticalCount = reduced ? order.length : Math.ceil(FRAME_COUNT / 16) + stills.length + 2;
+    // Critical set: first frame, chapter stills and a skeleton of one film frame in 16.
+    const criticalCount = reduced ? order.length : Math.ceil(FILM_FRAMES / 16) + stills.length + 2;
     const critical = order.slice(0, criticalCount);
     const rest = order.slice(criticalCount);
     let alive = true;

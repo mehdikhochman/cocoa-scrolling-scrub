@@ -31,7 +31,7 @@ blender/
   fonts/                   OFL fonts used in Blender
   renders/stills/          review stills and previews
 web/                       Next.js 16 + TypeScript + Tailwind 4 + GSAP ScrollTrigger + Lenis
-  public/frames/           frame_0001.webp … frame_0280.webp (1920×1080)
+  public/frames/           frame_0001.webp … frame_0559.webp (1920×1080, 60 fps: 280 film frames + 279 in-betweens)
   public/frames/mobile/    lighter 1024×576 sequence
 ```
 
@@ -52,13 +52,17 @@ You need Blender 5.3 (CPU Cycles works; a GPU is much faster) and Python with `n
 cd blender
 blender -b --factory-startup -P scripts/build_scene.py      # rebuilds or_ivoire.blend
 blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-280 --samples 48 --gpu
-python scripts/post.py --src renders/raw --dst ../web/public/frames --mobile ../web/public/frames/mobile
+blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-279 --samples 48 --gpu --half
+python scripts/post.py --seq60 --src renders/raw --dst ../web/public/frames --mobile ../web/public/frames/mobile
 python scripts/make_assets.py --raw renders/raw --frames ../web/public/frames --web ../web/public
 ```
 
 `--gpu` uses the first GPU Blender finds (OptiX/CUDA, HIP, Metal or oneAPI) and falls back to the CPU.
 Existing frames are skipped, so you can stop and resume at any time.
 Use `--frames 133-280` to render only part of the film.
+`--half` renders the in-between of each frame and the next (subframe 0.5, written as
+`frame_NNNNh.png`). `post.py --seq60` interleaves both into the 559-image 60 fps sequence;
+without `--seq60` it grades the 280 whole frames only (30 fps, set `SUB = 1` in `web/src/lib/frames.ts`).
 
 Renders are transparent PNGs with a shadow-catcher backdrop. `post.py` composites them
 over the ivory studio paper. The frame edges equal the page colour `#F2EADB`, so the
@@ -77,7 +81,7 @@ The site provides:
 
 - a pinned fullscreen canvas
 - chapter stepping: inside the film, any gesture (wheel, trackpad, touch, keys), soft or hard,
-  plays the film to the next chapter at one constant eased speed (30 fps); trackpad inertia is
+  plays the film to the next chapter at one constant eased speed (60 images/s); trackpad inertia is
   filtered out; the page below scrolls normally (Lenis). Reduced motion keeps plain scrolling.
 - frame scrubbing driven by GSAP ScrollTrigger
 - progressive coarse-to-fine frame loading (1/32 → 1/1) with nearest-frame fallback; frames stay
