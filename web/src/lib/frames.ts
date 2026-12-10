@@ -10,7 +10,12 @@
  * browser would drop some and re-decode them synchronously mid-scroll (jank).
  */
 
-export const FRAME_COUNT = 280;
+/** Story time is counted in frames of the 30 fps film: 0 .. FILM_FRAMES - 1. */
+export const FILM_FRAMES = 280;
+/** Images per film frame: 2 with the rendered in-betweens (60 fps sequence). */
+export const SUB = 1;
+/** Images in the sequence. */
+export const FRAME_COUNT = (FILM_FRAMES - 1) * SUB + 1;
 
 export type FrameVariant = "desktop" | "mobile";
 
@@ -45,7 +50,7 @@ export function progressiveOrder(count: number, first: number[] = []) {
 }
 
 /** Decoded frames kept around the playhead, in the direction of travel. */
-const AHEAD = 22;
+const AHEAD = 28;
 const BEHIND = 10;
 const DECODERS = 3;
 
@@ -148,6 +153,11 @@ export class FrameStore {
         this.decoding.delete(i);
         this.pump();
       });
+  }
+
+  /** Decoded image `i`, if it is ready. */
+  at(i: number): ImageBitmap | null {
+    return this.bitmaps.get(i) ?? null;
   }
 
   /** Closest decoded frame to `i` (prefers the frame just behind on ties). */

@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
-import { FRAME_COUNT, FrameStore, pickVariant, progressiveOrder } from "@/lib/frames";
+import { FILM_FRAMES, FRAME_COUNT, FrameStore, SUB, pickVariant, progressiveOrder } from "@/lib/frames";
 import { CHAPTERS, CHAPTER_STARTS, SCROLL_VH } from "@/lib/story";
 import Nav from "./Nav";
 import Loader from "./Loader";
 
-const LAST = FRAME_COUNT - 1;
+const LAST = FILM_FRAMES - 1; // story time, in film frames
 const BG = "#F2EADB"; // must match post.py BG_EDGE
 
 /** Horizontal focal point of the product per frame, for portrait screens that
@@ -88,18 +88,36 @@ export default function Experience() {
 
     // ------------------------------------------------------------ canvas
     let current = 0;
-    let lastDrawn: ImageBitmap | null = null;
-    let lastFrameKey = -1;
+    let lastA: ImageBitmap | null = null;
+    let lastB: ImageBitmap | null = null;
+    let lastMix = -1;
+    // Blending two images per refresh is trivial for a GPU; on a device that
+    // cannot hold 60 fps while the film plays, it switches itself off.
+    let blend = true;
+    let slowTicks = 0;
     let raf = 0;
 
     const draw = (force = false) => {
-      const target = reduced ? CHAPTERS[chapterAt(current)].still : current;
-      store.focus(target);
-      const img = store.nearest(target);
+      // `current` is story time in film frames (fractional while playing):
+      // show the two images around it, the second blended in by the fraction,
+      // so motion stays fluid at the display's refresh rate.
+      const target = reduced ? CHAPTERS[chapterAt(Math.round(current))].still : current;
+      const pos = Math.min(FRAME_COUNT - 1, Math.max(0, target * SUB));
+      const i0 = Math.floor(pos);
+      let mix = pos - i0;
+      store.focus(Math.round(pos));
+      let img = store.at(i0);
+      let next = blend && mix > 0.02 ? store.at(i0 + 1) : null;
+      if (!img || (next && mix > 0.98)) {
+        img = next && mix > 0.98 ? next : store.nearest(Math.round(pos));
+        next = null;
+      }
+      if (!next) mix = 0;
       if (!img) return;
-      if (!force && img === lastDrawn && lastFrameKey === target) return;
-      lastDrawn = img;
-      lastFrameKey = target;
+      if (!force && img === lastA && next === lastB && Math.abs(mix - lastMix) < 0.02) return;
+      lastA = img;
+      lastB = next;
+      lastMix = mix;
       const cw = canvas.width;
       const ch = canvas.height;
       const iw = img.width;
@@ -128,6 +146,11 @@ export default function Experience() {
       ctx.fillRect(0, 0, cw, ch);
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, dx, dy, dw, dh);
+      if (next) {
+        ctx.globalAlpha = mix;
+        ctx.drawImage(next, dx, dy, dw, dh);
+        ctx.globalAlpha = 1;
+      }
       // The film's edges are the page colour, but objects leaving the frame
       // and soft shadows can touch them: on desktop, fade any edge on screen.
       if (aspect < 1) return;
@@ -176,7 +199,7 @@ export default function Experience() {
     store.onDecoded = () => request(current);
 
     // ------------------------------------------------------------ loading
-    const stills = CHAPTERS.map((c) => c.still);
+    const stills = CHAPTERS.map((c) => c.still * SUB);
     const order = reduced ? stills : progressiveOrder(FRAME_COUNT, [0, ...stills]);
     // Critical set: first frame, chapter stills and a 1-in-16 skeleton of the film.
     const criticalCount = reduced ? order.length : Math.ceil(FRAME_COUNT / 16) + stills.length + 2;
@@ -200,7 +223,13 @@ export default function Experience() {
 
     // ------------------------------------------------------------ smooth scroll
     let lenis: Lenis | null = null;
-    const tick = (time: number) => lenis?.raf(time * 1000);
+    const tick = (time: number, delta: number) => {
+      lenis?.raf(time * 1000);
+      if (blend && lastB) {
+        slowTicks = delta > 24 ? slowTicks + 1 : Math.max(0, slowTicks - 1);
+        if (slowTicks > 10) blend = false;
+      }
+    };
     if (!reduced) {
       lenis = new Lenis({ lerp: 0.085, smoothWheel: true, syncTouch: false, autoRaf: false });
       lenis.on("scroll", ScrollTrigger.update);
@@ -240,9 +269,8 @@ export default function Experience() {
       duration: LAST,
       ease: "none",
       onUpdate: () => {
-        const f = Math.round(state.frame);
-        request(f);
-        setActive(chapterAt(f));
+        request(state.frame);
+        setActive(chapterAt(Math.round(state.frame)));
       },
     }, 0);
 

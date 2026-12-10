@@ -1,10 +1,12 @@
 """Grade raw transparent renders into final WebP frames.
 
-/opt/bvenv/bin/python scripts/post.py --src renders/raw --dst ../web/public/frames [--mobile ../web/public/frames-mobile]
+/opt/bvenv/bin/python scripts/post.py --src renders/raw --dst ../web/public/frames --mobile ../web/public/frames/mobile --seq60
 
-- composites over an obsidian backdrop (#0A0806 at the edges, warm glow centre)
-- soft bloom on highlights, gentle vignette, fine dither (prevents banding)
-- frame edges are exactly #0A0806 so the canvas melts into the page
+- composites over the ivory studio paper (#F2EADB at the edges, lighter centre)
+- cacao-tinted soft shadows from the shadow catcher, light bloom, vignette, dither
+- frame edges equal the page colour so the canvas melts into the page
+- --seq60 interleaves frame_NNNN.png and the in-between frame_NNNNh.png into
+  a 559-frame 60 fps sequence
 """
 import argparse
 import glob
@@ -23,6 +25,8 @@ ap.add_argument("--mq", type=int, default=72)
 ap.add_argument("--only", default=None, help="comma list of frame numbers")
 ap.add_argument("--png", action="store_true", help="also write a png preview")
 ap.add_argument("--jobs", type=int, default=4)
+ap.add_argument("--seq60", action="store_true",
+                help="write the 60 fps sequence: frame f -> 2f-1, in-between f+0.5 (frame_NNNNh) -> 2f")
 args = ap.parse_args()
 
 # Light edition: warm ivory studio paper. Edges == page background (#F2EADB).
@@ -45,14 +49,24 @@ def backdrop(h, w, frame):
     return img
 
 
+def film_index(path):
+    """(film time in 30 fps frames, output number) for frame_NNNN.png / frame_NNNNh.png."""
+    base = os.path.basename(path)
+    f = int(base[6:10])
+    half = base[10] == "h"
+    if not args.seq60:
+        return f, f
+    return f + (0.5 if half else 0.0), 2 * f if half else 2 * f - 1
+
+
 def process(path):
-    frame = int(os.path.basename(path)[6:10])
+    film, frame = film_index(path)
     im = Image.open(path)
     arr = np.asarray(im).astype(np.float32)
     arr /= 65535.0 if arr.max() > 255 else 255.0
     rgb, a = arr[..., :3], arr[..., 3:4]
     h, w = a.shape[:2]
-    bg = backdrop(h, w, frame)
+    bg = backdrop(h, w, film)
     # Shadow-catcher pixels come out pure black with partial alpha. Separate
     # them from the (never pure black) objects, soften and warm them.
     lum_fg = rgb.max(axis=2, keepdims=True)
@@ -94,9 +108,12 @@ if __name__ == "__main__":
     if args.mobile:
         os.makedirs(args.mobile, exist_ok=True)
     files = sorted(glob.glob(os.path.join(args.src, "frame_*.png")))
+    if not args.seq60:
+        files = [f for f in files if os.path.basename(f)[10] != "h"]
     if args.only:
+        # output numbers (in --seq60 mode: numbers of the 60 fps sequence)
         keep = {int(x) for x in args.only.split(",")}
-        files = [f for f in files if int(os.path.basename(f)[6:10]) in keep]
+        files = [f for f in files if film_index(f)[1] in keep]
     with ProcessPoolExecutor(args.jobs) as ex:
         for fr in ex.map(process, files):
             pass

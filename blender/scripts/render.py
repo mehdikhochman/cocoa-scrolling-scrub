@@ -2,6 +2,7 @@
 
 blender -b or_ivoire.blend -P scripts/render.py -- --frames 1-280 --pct 100 --samples 96 --out renders/raw
 Frames may be a list: 40,95,150 . Existing files are skipped (resumable).
+Add --half to render the in-between frames (f + 0.5) of the 60 fps sequence.
 Add --gpu to render on an NVIDIA (OptiX/CUDA), AMD (HIP), Apple (Metal) or Intel (oneAPI) GPU.
 """
 import argparse
@@ -19,6 +20,8 @@ ap.add_argument("--samples", type=int, default=96)
 ap.add_argument("--out", default="renders/raw")
 ap.add_argument("--force", action="store_true")
 ap.add_argument("--gpu", action="store_true", help="use the first available GPU backend")
+ap.add_argument("--half", action="store_true",
+                help="render the in-between frames f+0.5 (frame_NNNNh.png) for a 60 fps sequence")
 a = ap.parse_args(argv)
 
 root = os.path.dirname(bpy.data.filepath)
@@ -59,11 +62,13 @@ def enable_gpu():
 if a.gpu:
     enable_gpu()
 for f in frames:
-    path = os.path.join(out, f"frame_{f:04d}.png")
+    if a.half and f >= 280:
+        continue  # no in-between after the last frame
+    path = os.path.join(out, f"frame_{f:04d}{'h' if a.half else ''}.png")
     if os.path.exists(path) and not a.force:
         continue
     t = time.time()
-    sc.frame_set(f)
+    sc.frame_set(f, subframe=0.5 if a.half else 0.0)
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
     print(f"RENDERED {f} {time.time() - t:.1f}s", flush=True)
