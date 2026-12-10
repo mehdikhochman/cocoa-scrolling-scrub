@@ -80,9 +80,10 @@ npm run build      # static export in web/out/
 The site provides:
 
 - a pinned fullscreen canvas
-- chapter stepping: inside the film, any gesture (wheel, trackpad, touch, keys), soft or hard,
-  plays the film to the next chapter at one constant eased speed (60 images/s); trackpad inertia is
-  filtered out; the page below scrolls normally (Lenis). Reduced motion keeps plain scrolling.
+- constant-speed playback: inside the film, any gesture (wheel, trackpad, touch, keys), soft or
+  hard, plays the film at one constant speed (60 images/s) for as long as it goes on, straight
+  through the chapters, and eases to a halt shortly after it stops; the end of the film hands over
+  to the page below, which scrolls normally (Lenis). Reduced motion keeps plain scrolling.
 - frame scrubbing driven by GSAP ScrollTrigger
 - progressive coarse-to-fine frame loading (1/32 → 1/1) with nearest-frame fallback; frames stay
   compressed and only a window around the playhead is decoded, off the main thread, into ImageBitmaps

@@ -223,7 +223,9 @@ export default function Experience() {
 
     // ------------------------------------------------------------ smooth scroll
     let lenis: Lenis | null = null;
+    let drive: ((dt: number) => void) | null = null;
     const tick = (time: number, delta: number) => {
+      drive?.(Math.min(0.05, delta / 1000));
       lenis?.raf(time * 1000);
       if (blend && lastB) {
         slowTicks = delta > 24 ? slowTicks + 1 : Math.max(0, slowTicks - 1);
@@ -297,113 +299,134 @@ export default function Experience() {
     // keep the very end of the scroll "held" on the final composition
     tl.to({}, { duration: 14 }, LAST);
 
-    // ------------------------------------------------------------ chapter stepping
-    // Inside the film, a gesture never moves the film by its own size: a soft
-    // nudge or a hard flick of the wheel, trackpad, finger or keyboard plays
-    // the film to the next chapter at one constant, eased speed.
+    // ------------------------------------------------------------ constant-speed playback
+    // Inside the film, a gesture never moves the film by its own size: while
+    // the wheel, trackpad, finger or keyboard keeps going, soft or hard, the
+    // film plays on at one constant speed, through the chapters without
+    // stopping, and eases to a halt shortly after the gesture ends.
     const st = tl.scrollTrigger!;
     const STOPS = [0, ...CHAPTERS.map((c) => c.still)];
-    const FPS = 30; // film playback speed between two stops
+    const FPS = 30; // film frames per second (60 images per second)
     const HOLD = LAST + 14;
     const span = () => st.end - st.start;
     const yOf = (frame: number) => st.start + (frame / HOLD) * span() + 1;
     const frameAt = () => ((lenis ? lenis.scroll : window.scrollY) - st.start) / span() * HOLD;
     const inFilm = () => (lenis ? lenis.scroll : window.scrollY) < st.end - 4;
     const ease = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
+
+    // the playhead, in film frames, and its velocity, in frames per second
+    let head = 0;
+    let vel = 0;
+    let dir = 0;
+    let driveUntil = 0;
+    let driving = false;
+    const push = (d: 1 | -1, ms: number) => {
+      const now = performance.now();
+      if (!driving) {
+        head = Math.min(HOLD, Math.max(0, frameAt()));
+        driving = true;
+        busyToken++; // take over from a navigation glide
+        busy = false;
+      }
+      if (d !== dir) driveUntil = 0;
+      dir = d;
+      driveUntil = Math.max(driveUntil, now + ms);
+    };
+    drive = (dt) => {
+      if (!driving || !lenis) return;
+      const on = performance.now() < driveUntil;
+      const target = on ? dir * FPS : 0;
+      // eased start (~0.15 s) and stop (~0.25 s): no jerk, no overshoot
+      const tau = on ? 0.12 : 0.16;
+      vel += (target - vel) * (1 - Math.exp(-dt / tau));
+      if (!on && Math.abs(vel) < 0.4) {
+        vel = 0;
+        driving = false;
+        return;
+      }
+      head += vel * dt;
+      if (head <= 0 || head >= HOLD) {
+        head = Math.min(HOLD, Math.max(0, head));
+        vel = 0;
+        driving = false;
+      }
+      lenis.scrollTo(yOf(head), { immediate: true, force: true });
+    };
+
     let busy = false;
     let busyToken = 0;
-    let freeAt = 0;
     const glide = (y: number, duration: number) => {
       if (!lenis) return window.scrollTo({ top: y });
+      driving = false;
+      vel = 0;
       const token = ++busyToken;
       busy = true;
       const release = () => {
-        if (token !== busyToken) return;
-        busy = false;
-        freeAt = performance.now();
+        if (token === busyToken) busy = false;
       };
-      lenis.scrollTo(y, { duration, easing: ease, lock: true, force: true, onComplete: () => window.setTimeout(release, 220) });
+      lenis.scrollTo(y, { duration, easing: ease, lock: true, force: true, onComplete: release });
       window.setTimeout(release, duration * 1000 + 600); // in case onComplete never fires
     };
-    const playTo = (frame: number, fast = false) => {
+    const playTo = (frame: number) => {
       const frames = Math.abs(frame - frameAt());
-      glide(yOf(frame), fast ? Math.min(2.2, Math.max(0.9, frames / (FPS * 2.5))) : Math.max(1.1, frames / FPS));
-    };
-    const collectionY = () => {
-      const node = document.querySelector("#collection") as HTMLElement | null;
-      return node ? node.getBoundingClientRect().top + window.scrollY : st.end;
-    };
-    const step = (dir: 1 | -1) => {
-      const cur = frameAt();
-      if (dir > 0) {
-        const next = STOPS.find((f) => f > cur + 1);
-        if (next === undefined) glide(collectionY(), 1.6);
-        else playTo(next);
-      } else {
-        const prev = [...STOPS].reverse().find((f) => f < cur - 1);
-        if (prev !== undefined) playTo(prev);
-      }
+      glide(yOf(frame), Math.min(2.2, Math.max(0.9, frames / (FPS * 2.5))));
     };
 
     let lastWheel = 0;
-    let lastMag = 0;
-    let peak = 0; // strongest delta of the current gesture
     const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || (!busy && !inFilm())) return; // pinch-zoom, or the page below the film
+      if (e.ctrlKey) return; // pinch-zoom
+      const dy = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : 0;
+      // the end of the film hands over to the page below, and back
+      if (!driving && !busy && !inFilm()) return;
       e.preventDefault();
       e.stopImmediatePropagation(); // keep Lenis from scrolling by the gesture's size
-      const dy = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : 0;
-      const mag = Math.abs(dy);
+      if (Math.abs(dy) < 1) return;
       const now = performance.now();
-      // A new gesture: after a pause, or a clear new push. A scroll that keeps
-      // going at its strength plays on, chapter after chapter, at the same
-      // speed; trackpad inertia (a fading tail of deltas) never does.
-      const pause = now - lastWheel > 180;
-      if (pause) peak = 0;
-      const push = mag > lastMag * 1.6 + 6;
-      if (push) peak = mag;
-      peak = Math.max(peak, mag);
-      const sustained = now - freeAt > 450 && mag >= 6 && mag >= peak * 0.5;
-      const fresh = pause || push || sustained;
+      const fresh = now - lastWheel > 250;
       lastWheel = now;
-      lastMag = mag;
-      if (busy || mag < 2 || !fresh) return;
-      step(dy > 0 ? 1 : -1);
+      // each event keeps the film playing a moment longer; a lone wheel
+      // notch plays a short, visible stretch
+      push(dy > 0 ? 1 : -1, fresh ? 420 : 200);
     };
     let touchY: number | null = null;
+    let touchT = 0;
+    let touchV = 0;
     const onTouchStart = (e: TouchEvent) => {
-      touchY = inFilm() ? e.touches[0].clientY : null;
+      touchY = inFilm() || driving ? e.touches[0].clientY : null;
+      touchT = performance.now();
+      touchV = 0;
     };
     const onTouchMove = (e: TouchEvent) => {
-      if (touchY === null && !busy) return;
+      if (touchY === null) return;
       if (e.cancelable) e.preventDefault();
       e.stopImmediatePropagation();
+      const y = e.touches[0].clientY;
+      const now = performance.now();
+      const d = touchY - y;
+      if (Math.abs(d) < 2) return;
+      touchV = d / Math.max(8, now - touchT); // px per ms
+      touchY = y;
+      touchT = now;
+      push(d > 0 ? 1 : -1, 160);
     };
-    const onTouchEnd = (e: TouchEvent) => {
+    const onTouchEnd = () => {
       if (touchY === null) return;
-      const dy = touchY - e.changedTouches[0].clientY;
       touchY = null;
-      if (!busy && Math.abs(dy) > 30) step(dy > 0 ? 1 : -1);
+      // a flick carries on for a moment, at the same constant speed
+      if (Math.abs(touchV) > 0.3) push(touchV > 0 ? 1 : -1, Math.min(900, Math.abs(touchV) * 500));
     };
     const onKey = (e: KeyboardEvent) => {
       if (!inFilm() || e.altKey || e.ctrlKey || e.metaKey) return;
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, select, [contenteditable]")) return;
       if (e.key === " " && el?.closest("button, a")) return; // Space activates the focused control
+      const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
       const down = e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !e.shiftKey);
       const up = e.key === "ArrowUp" || e.key === "PageUp" || (e.key === " " && e.shiftKey);
       if (!down && !up && e.key !== "Home") return;
       e.preventDefault();
-      if (busy) return;
-      if (e.key === "Home") playTo(0, true);
-      else step(down ? 1 : -1);
-    };
-    // coming back up from the collection: settle on the signature
-    let wasBelow = false;
-    const onLenisScroll = () => {
-      const inside = inFilm();
-      if (inside && wasBelow && !busy) playTo(CHAPTERS[CHAPTERS.length - 1].still);
-      wasBelow = !inside;
+      if (e.key === "Home") playTo(0);
+      else push(down ? 1 : -1, arrow ? 600 : 1500);
     };
     if (lenis) {
       window.addEventListener("wheel", onWheel, { passive: false, capture: true });
@@ -411,15 +434,14 @@ export default function Experience() {
       window.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
       window.addEventListener("touchend", onTouchEnd, { capture: true });
       window.addEventListener("keydown", onKey);
-      lenis.on("scroll", onLenisScroll);
     }
 
     // ------------------------------------------------------------ navigation
     gotoRef.current = (target) => {
       if (typeof target === "number") {
-        // the nearest chapter stop, played a little faster than a step
+        // menu links jump to the nearest chapter still
         const f = STOPS.reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a));
-        if (lenis) playTo(f, true);
+        if (lenis) playTo(f);
         else window.scrollTo({ top: yOf(f) });
         return;
       }
