@@ -70,7 +70,6 @@ export default function Experience() {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const chapterRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const railRef = useRef<HTMLOListElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const gotoRef = useRef<(target: number | string) => void>(() => {});
@@ -152,8 +151,7 @@ export default function Experience() {
         ctx.globalAlpha = 1;
       }
       // The film's edges are the page colour, but objects leaving the frame
-      // and soft shadows can touch them: on desktop, fade any edge on screen.
-      if (aspect < 1) return;
+      // and soft shadows can touch them: fade any edge that lands on screen.
       const feather = (x0: number, y0: number, x1: number, y1: number) => {
         const g = ctx.createLinearGradient(x0, y0, x1, y1);
         g.addColorStop(0, BG);
@@ -162,7 +160,7 @@ export default function Experience() {
         ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) || dw, Math.abs(y1 - y0) || dh);
       };
       const fx = dw * 0.07;
-      const fy = dh * 0.09;
+      const fy = dh * (aspect < 1 ? 0.16 : 0.09);
       if (dx > 0) feather(dx, dy, dx + fx, dy);
       if (dx + dw < cw) feather(dx + dw, dy, dx + dw - fx, dy);
       if (dy > 0) feather(dx, dy, dx, dy + fy);
@@ -243,13 +241,6 @@ export default function Experience() {
 
     // ------------------------------------------------------------ timeline
     const state = { frame: 0 };
-    let activeChapter = -1;
-    const setActive = (c: number) => {
-      if (c === activeChapter) return;
-      activeChapter = c;
-      railRef.current?.querySelectorAll("li").forEach((li, i) => li.toggleAttribute("data-active", i === c));
-    };
-    setActive(0);
 
     const tl = gsap.timeline({
       defaults: { ease: "none" },
@@ -272,11 +263,13 @@ export default function Experience() {
       ease: "none",
       onUpdate: () => {
         request(state.frame);
-        setActive(chapterAt(Math.round(state.frame)));
       },
     }, 0);
 
-    if (hintRef.current) tl.to(hintRef.current, { autoAlpha: 0, duration: 10 }, 2);
+    // the hint fades out with the first frames (inner span); the outer element
+    // fades in once after loading, so the two never fight
+    const hintInner = hintRef.current?.firstElementChild;
+    if (hintInner) tl.fromTo(hintInner, { autoAlpha: 1 }, { autoAlpha: 0, duration: 10, immediateRender: false }, 2);
 
     const rise = reduced ? 0 : 105;
     const drift = reduced ? 0 : 26;
@@ -513,9 +506,9 @@ export default function Experience() {
             const isSig = c.id === "signature";
             const pos =
               c.align === "left"
-                ? "md:left-[7vw] md:right-auto md:text-left md:items-start"
+                ? "md:left-[6vw] md:right-auto md:text-left md:items-start"
                 : c.align === "right"
-                  ? "md:right-[9vw] md:left-auto md:text-right md:items-end"
+                  ? "md:right-[6vw] md:left-auto md:text-right md:items-end"
                   : "md:left-1/2 md:-translate-x-1/2 md:text-center md:items-center";
             return (
               <div
@@ -525,39 +518,30 @@ export default function Experience() {
                   chapterRefs.current[i] = el;
                 }}
                 className={`pointer-events-none absolute inset-x-6 bottom-[9svh] flex flex-col items-start text-left ${pos} ${
-                  isSig ? "md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-[34vw]" : "md:bottom-[11vh] md:max-w-[min(38rem,38vw)]"
+                  isSig ? "md:bottom-auto md:top-1/2 md:-translate-y-1/2 md:max-w-[34vw]" : "md:bottom-[12vh] md:max-w-[26rem]"
                 }`}
                 style={i > 0 ? { visibility: "hidden", opacity: 0 } : undefined}
               >
-                <p data-fade className="eyebrow mb-5 flex items-center gap-4">
-                  <span className="tabular-nums">{c.index}</span>
-                  <span className="inline-block h-px w-10 bg-gold-deep/70" />
-                  <span>{c.label}</span>
-                </p>
                 {isSig ? (
                   <>
-                    <h2 className="font-serif text-[clamp(2.8rem,5.4vw,5.6rem)] font-normal leading-[0.95] tracking-[0.06em]">
-                      <Words text={c.title} wordClassName="gold-text" />
+                    <h2 className="mark text-[clamp(2.3rem,4.4vw,4.6rem)] font-medium text-ink">
+                      <Words text={c.title} />
                     </h2>
-                    <p data-fade className="mt-5 font-serif text-[clamp(1.35rem,2.4vw,2.1rem)] italic text-ink/90">
+                    <p data-fade className="mt-6 text-[clamp(1.05rem,1.35vw,1.25rem)] text-bark">
                       {c.body}
                     </p>
-                    <div data-fade className="hairline mt-8 w-56" />
-                    <div data-fade className="pointer-events-auto mt-9">
-                      <button type="button" className="btn-gold" onClick={() => goto("#collection")}>
+                    <div data-fade className="pointer-events-auto mt-10">
+                      <button type="button" className="link text-base" onClick={() => goto("#collection")}>
                         Découvrir la collection
-                        <span className="arrow" aria-hidden="true">
-                          →
-                        </span>
                       </button>
                     </div>
                   </>
                 ) : (
                   <>
-                    <h2 className="font-serif text-[clamp(2.1rem,4.4vw,4.6rem)] font-normal leading-[1.02] tracking-[-0.015em] text-ink">
+                    <h2 className="text-[clamp(1.85rem,2.9vw,3rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
                       <Words text={c.title} />
                     </h2>
-                    <p data-fade className="mt-6 max-w-[30rem] text-[0.95rem] font-light leading-relaxed text-ink/70 md:text-base">
+                    <p data-fade className="mt-5 max-w-[24rem] text-[0.9375rem] leading-[1.65] text-bark md:text-base">
                       {c.body}
                     </p>
                   </>
@@ -566,45 +550,18 @@ export default function Experience() {
             );
           })}
 
-          {/* chapter rail */}
-          <ol
-            ref={railRef}
-            aria-label="Chapitres"
-            className="absolute right-6 top-1/2 hidden -translate-y-1/2 flex-col gap-5 md:flex"
-          >
-            {CHAPTERS.map((c) => (
-              <li key={c.id} className="group">
-                <button
-                  type="button"
-                  onClick={() => goto(c.still)}
-                  className="flex items-center justify-end gap-3 text-[0.65rem] tracking-[0.3em] text-ink/35 transition-colors duration-500 hover:text-ink/80 group-data-[active]:text-gold-deep"
-                  aria-label={`Chapitre ${c.index} — ${c.label}`}
-                >
-                  <span className="opacity-0 transition-opacity duration-500 group-hover:opacity-100">
-                    {c.label}
-                  </span>
-                  <span className="tabular-nums">{c.index}</span>
-                  <span className="block h-px w-4 bg-current transition-all duration-500 group-data-[active]:w-9" />
-                </button>
-              </li>
-            ))}
-          </ol>
-
-          {/* scroll hint */}
+          {/* scroll hint, gone after the first frames */}
           <div
             ref={hintRef}
-            className="pointer-events-none absolute bottom-7 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-3 md:flex"
+            className="pointer-events-none absolute bottom-8 left-1/2 hidden -translate-x-1/2 text-[0.8125rem] text-bark md:block"
             style={{ opacity: 0 }}
           >
-            <span className="eyebrow text-[0.6rem] text-ink/55">Faites défiler</span>
-            <span className="relative block h-10 w-px overflow-hidden bg-ink/15">
-              <span className="absolute inset-x-0 top-0 h-1/2 animate-[scrollcue_2.2s_cubic-bezier(.65,0,.35,1)_infinite] bg-gold-deep" />
-            </span>
+            <span className="block">Faites défiler</span>
           </div>
 
           {/* film progress */}
-          <div className="absolute inset-x-0 bottom-0 h-px bg-ink/5">
-            <div ref={barRef} className="h-full origin-left scale-x-0 bg-gold-deep/60" />
+          <div className="absolute inset-x-0 bottom-0 h-px bg-ink/[0.06]">
+            <div ref={barRef} className="h-full origin-left scale-x-0 bg-ink/40" />
           </div>
         </div>
       </section>

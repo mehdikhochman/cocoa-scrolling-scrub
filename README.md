@@ -26,7 +26,7 @@ blender/
     render.py              resumable frame renderer
     post.py                grade: ivory studio backdrop, warm shadows, WebP export (desktop + mobile)
     contact.py             contact sheets for review
-    make_assets.py         collection cards + Open Graph image cut from the final frames
+    make_assets.py         collection cards (products on flat paper) + Open Graph image
   textures/                packaging masks + Poly Haven HDRI (CC0, "Studio Small 09")
   fonts/                   OFL fonts used in Blender
   renders/stills/          review stills and previews
@@ -88,9 +88,10 @@ The site provides:
 - progressive coarse-to-fine frame loading (1/32 → 1/1) with nearest-frame fallback; frames stay
   compressed and only a window around the playhead is decoded, off the main thread, into ImageBitmaps
 - canvas resolution capped at the film's own detail (no 2x canvas on Retina screens)
-- a loading screen
+- a minimal loading screen: the wordmark over a filling hairline
 - headline reveals synced to exact frames (`web/src/lib/story.ts`)
-- a chapter rail and transparent navigation
+- a minimal design: one sans-serif family (Instrument Sans), the wordmark in Cinzel as embossed
+  on the bar in the film, a header with a single link, no decoration around the film
 - per-chapter framing on desktop: the film slides and scales so each product stays clear of
   its headline (`FRAMING` in `Experience.tsx`, measured against the render alpha on 8 screen sizes)
 - a lighter frame set on mobile, with focal-point cropping for portrait screens
@@ -99,5 +100,5 @@ The site provides:
 ## Credits
 
 - HDRI: *Studio Small 09* by Sergej Majboroda, [Poly Haven](https://polyhaven.com) (CC0)
-- Fonts: Bodoni Moda, Inter, Cinzel, Cormorant Garamond (SIL Open Font License)
+- Fonts: Instrument Sans, Cinzel (site); Cinzel, Cormorant Garamond, Inter (Blender) (SIL Open Font License)
 - OR IVOIRE is a fictional brand created for this demo.

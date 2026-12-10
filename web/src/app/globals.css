@@ -1,25 +1,23 @@
 @import "tailwindcss";
 
 /*
- * OR IVOIRE — light edition.
- * Ivory studio paper, ink-brown type, gold foil accents.
+ * OR IVOIRE: minimal edition.
+ * The film is the only bold element; everything around it stays quiet.
  * --color-paper must equal the edge colour baked into the rendered frames
  * (blender/scripts/post.py BG_EDGE) so the canvas melts into the page.
  */
 @theme {
   --color-paper: #f2eadb;
-  --color-ink: #1d130c;
-  --color-obsidian: #0a0806;
-  --color-cacao: #3b2314;
-  --color-gold: #c9a45c;
-  --color-gold-deep: #85622a;
-  --color-ivory: #f5efe3;
-  --color-cocoa: #d99a32;
+  --color-ink: #1d130c; /* text, 15:1 on paper */
+  --color-bark: #6b5847; /* secondary text, 5.6:1 */
+  --color-gold: #7a5c28; /* the one accent: links and focus, 5.2:1 */
+  --color-line: rgb(29 19 12 / 0.14);
 
-  --font-serif: var(--font-display), "Bodoni Moda", "Didot", "Times New Roman", serif;
-  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  /* the wordmark is set in Cinzel, as embossed on the bar in the film */
+  --font-mark: var(--font-cinzel), "Cinzel", serif;
+  --font-sans: var(--font-instrument), "Instrument Sans", system-ui, sans-serif;
 
-  --ease-luxe: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
@@ -45,15 +43,24 @@ body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-optical-sizing: auto;
 }
 
 ::selection {
-  background: var(--color-cacao);
-  color: var(--color-ivory);
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+/* the wordmark: Cinzel capitals, opened up */
+.mark {
+  font-family: var(--font-mark);
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  line-height: 1;
 }
 
 /* line-mask used by the split headline reveal */
@@ -69,73 +76,24 @@ body {
   will-change: transform;
 }
 
-.eyebrow {
-  font-family: var(--font-sans);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  letter-spacing: 0.32em;
-  text-transform: uppercase;
-  color: var(--color-gold-deep);
-}
-
-.hairline {
-  height: 1px;
-  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-gold-deep) 70%, transparent), transparent);
-}
-
-.gold-text {
-  background: linear-gradient(100deg, #6f5120 0%, #b08a42 34%, #85622a 52%, #c9a45c 70%, #6f5120 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* CTA */
-.btn-gold {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.9rem;
-  padding: 1.05rem 2.1rem;
-  border: 1px solid color-mix(in oklab, var(--color-ink) 70%, transparent);
+/* text link with an underline that answers the pointer */
+.link {
   color: var(--color-ink);
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  overflow: hidden;
-  isolation: isolate;
-  transition: color 0.6s var(--ease-luxe), border-color 0.6s var(--ease-luxe);
+  text-decoration: underline;
+  text-decoration-color: var(--color-gold);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.35em;
+  transition:
+    text-underline-offset 0.4s var(--ease-out-soft),
+    color 0.4s var(--ease-out-soft);
 }
-.btn-gold::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--color-ink);
-  transform: scaleX(0);
-  transform-origin: right;
-  transition: transform 0.7s var(--ease-luxe);
-}
-.btn-gold:hover,
-.btn-gold:focus-visible {
-  color: #e6cb8c;
-  border-color: var(--color-ink);
-}
-.btn-gold:hover::before,
-.btn-gold:focus-visible::before {
-  transform: scaleX(1);
-  transform-origin: left;
-}
-.btn-gold .arrow {
-  transition: transform 0.6s var(--ease-luxe);
-}
-.btn-gold:hover .arrow {
-  transform: translateX(4px);
+.link:hover {
+  color: var(--color-gold);
+  text-underline-offset: 0.5em;
 }
 
 :focus-visible {
-  outline: 1px solid var(--color-gold-deep);
+  outline: 1px solid var(--color-gold);
   outline-offset: 4px;
 }
 
@@ -145,14 +103,5 @@ body {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
-  }
-}
-
-@keyframes scrollcue {
-  0% {
-    transform: translateY(-100%);
-  }
-  100% {
-    transform: translateY(200%);
   }
 }
